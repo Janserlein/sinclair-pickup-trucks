@@ -512,7 +512,8 @@ function pintarOrdenes(){
   }
   caja.innerHTML = visibles.map(o => {
     const color = COLORES[o.estado] || '#94a3b8';
-    const sinSenal = o.ultima_posicion && minutosDesde(o.ultima_posicion.hora) > SIN_SENAL_MIN;
+    const sinSenal = (o.estado === 'en ruta') && o.ultima_posicion &&
+                     minutosDesde(o.ultima_posicion.hora) > SIN_SENAL_MIN;
     const nombreChofer = nombreDeConductor(o.conductor);
     const botones = (o.estado === 'nuevo' || o.estado === 'rechazado'
       ? '<button class="principal" onclick="abrirAsignar(\'' + esc(o.codigo) + '\')">ASIGNAR CONDUCTOR</button>'

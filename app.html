@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -451,5 +451,33 @@ try {
   <a href="https://wa.me/19046672123" target="_blank" rel="noopener" style="color:#25d366;text-decoration:none;font-weight:800">WhatsApp: 904-667-2123</a>
 </div>
 <div style="height:52px"></div>
+<!-- v40 (26-nov-2026): cuando el cliente vuelve de pagar en Stripe (?pagado=1) se le
+     muestra "Pago recibido" y se le dice que vuelva a la app a confirmar. -->
+<script>
+(function () {
+  var p = new URLSearchParams(location.search);
+  if (p.get('pagado') !== '1') return;
+  var sesion = p.get('sesion') || '';
+  var caja = document.createElement('div');
+  caja.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0b1220;color:#e5e7eb;' +
+    'display:flex;align-items:center;justify-content:center;text-align:center;padding:22px;' +
+    'font-family:Segoe UI,system-ui,sans-serif';
+  caja.innerHTML = '<div style="max-width:420px">' +
+    '<div style="font-size:58px;line-height:1">&#9989;</div>' +
+    '<h1 style="color:#4ade80;font-size:27px;margin:14px 0 8px">Pago recibido</h1>' +
+    '<p style="font-size:17px;line-height:1.5;opacity:.9">Gracias. Vuelva a la aplicaci&oacute;n SP TRUCKS y pique ' +
+    '<b>&laquo;YA PAGU&Eacute; &middot; COMPROBAR PAGO&raquo;</b> para que su pedido quede confirmado.</p>' +
+    '<p style="opacity:.55;font-size:13px;margin-top:20px">Sinclair Pickup Trucks &middot; 904-667-2123</p>' +
+    '</div>';
+  document.body.appendChild(caja);
+  try {
+    if (sesion) {
+      fetch('https://script.google.com/macros/s/AKfycbxID32Eq512nUtPWTIO-_BthDo_wpyPPK6duF_0aPXFlQSJFpOT27GvPLt2Hw1sU_JL/exec',
+        { method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+          body: JSON.stringify({accion: 'revisarPago', sesion: sesion}) });
+    }
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>
