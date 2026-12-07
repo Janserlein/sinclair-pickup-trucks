@@ -790,12 +790,14 @@ async function cancelarPedido(){
 
 // ------------------------------------------------------------- cargar
 async function cargar(){
-  if (!llave) return;
+  /* 7-dic-2026: el despachador NO tiene llave del dueño: entra con su clave del día. */
+  if (!llave && !(modoDesp && claveDesp)) return;
   try {
     const r = await pedir('tablero', {llave: llave});
     if (!r.ok){
-      if ((r.error || r.mensaje || '').toLowerCase().includes('llave')){
-        mostrarLlave('La llave no es correcta.');
+      if ((r.error || r.mensaje || '').toLowerCase().includes('llave') ||
+          (r.error || r.mensaje || '').toLowerCase().includes('clave')){
+        mostrarLlave(r.error || 'La llave no es correcta.');
         return;
       }
       throw new Error(r.error || r.mensaje || 'error');
