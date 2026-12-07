@@ -100,6 +100,7 @@
   <button id="btn-pines" title="Llevar el mapa otra vez al conductor">VER PINES</button>
   <button id="btn-millas" title="Buscar las direcciones y calcular las millas de los pedidos">MILLAS</button>
   <button onclick="location.href='libro.html'" title="Las cuentas de la compañía: lo que se paga a cada conductor">LIBRO</button>
+  <button id="btn-nuevo" onclick="abrirNuevo()" title="Crear un pedido desde aquí">＋ NUEVO PEDIDO</button>
   <button id="btn-refrescar" title="Volver a pedir los datos ahora">REFRESCAR</button>
   <div class="estado" id="conexion">conectando…</div>
   <div class="reloj" id="reloj">--:--:--</div>
@@ -131,6 +132,32 @@
     <input id="llave" type="password" placeholder="Llave" autocomplete="current-password">
     <div class="acciones"><button class="principal" id="btn-entrar">ENTRAR</button></div>
     <p class="fino" id="error-llave" style="color:#f87171"></p>
+    <hr style="border-color:#1e3a5f;margin:14px 0">
+    <p class="fino">¿Es el despachador? Escriba la <b>clave del día</b> que le mandaron por WhatsApp.</p>
+    <input id="clave-desp" type="password" placeholder="Clave del día (6 números)" inputmode="numeric">
+    <div class="acciones"><button id="btn-entrar-desp">ENTRAR COMO DESPACHADOR</button></div>
+    <p class="fino" id="error-desp" style="color:#f87171"></p>
+  </div>
+</div>
+
+<!-- 7-dic-2026: crear un pedido desde el tablero (dueño o despachador) -->
+<div class="velo" id="velo-nuevo">
+  <div class="caja" style="position:relative">
+    <button class="cerrar" onclick="cerrarNuevo()">&times;</button>
+    <h3>Nuevo pedido</h3>
+    <input id="n-cliente" placeholder="Cliente (nombre)">
+    <input id="n-telefono" placeholder="Teléfono del cliente" inputmode="tel">
+    <input id="n-que" placeholder="Qué hay que llevar">
+    <input id="n-desde" placeholder="Desde (dirección)">
+    <input id="n-hasta" placeholder="Hasta (dirección)">
+    <input id="n-precio" placeholder="Precio en dólares (ej. 250)" inputmode="decimal">
+    <input id="n-fecha" type="date" title="Fecha de recogida">
+    <input id="n-notas" placeholder="Notas (opcional)">
+    <div class="acciones">
+      <button class="principal" id="btn-guardar-nuevo" onclick="guardarNuevo()">CREAR EL PEDIDO</button>
+      <button onclick="cerrarNuevo()">CANCELAR</button>
+    </div>
+    <p class="fino" id="error-nuevo" style="color:#f87171"></p>
   </div>
 </div>
 
@@ -187,6 +214,10 @@ const REFRESCO = 20000;          // cada 20 segundos
 const SIN_SENAL_MIN = 20;        // minutos sin posición = "sin señal"
 
 let llave = localStorage.getItem('sinclair_llave') || '';
+/* 7-dic-2026: modo DESPACHADOR. Entra con la clave del dia (no con la llave del dueno).
+   Puede crear pedidos y ver el tablero con precios; NO ve el dinero cobrado. */
+let modoDesp = localStorage.getItem('sinclair_modo_desp') === '1';
+let claveDesp = localStorage.getItem('sinclair_clave_desp') || '';
 let mapa, capaMarcadores;
 let ordenes = [], choferes = [], ultimosTotales = {};
 let asignandoCodigo = null;
@@ -221,7 +252,17 @@ function esc(t){ return (t===null||t===undefined?'':String(t)).replace(/[&<>"]/g
 /* Habla con el cuaderno. Si tarda mas de la cuenta, corta y avisa:
    asi un boton NUNCA se queda pegado en "CANCELANDO..." para siempre. */
 async function pedir(accion, datos, segundos){
-  const cuerpo = JSON.stringify(Object.assign({accion}, datos||{}));
+  /* 7-dic-2026: si el que usa el tablero es el DESPACHADOR, sus acciones van por
+     las del despachador y se manda su clave del dia (nunca la llave del dueno). */
+  let accionFinal = accion;
+  const carga = Object.assign({}, datos || {});
+  if (modoDesp){
+    if (accion === 'tablero') accionFinal = 'tableroDespacho';
+    if (accion === 'crearOrden') accionFinal = 'crearPedidoDespacho';
+    carga.claveDesp = claveDesp;
+    delete carga.llave;
+  }
+  const cuerpo = JSON.stringify(Object.assign({accion: accionFinal}, carga));
   const corte = new AbortController();
   const despertador = setTimeout(() => corte.abort(), (segundos || 60) * 1000);
   try {
@@ -802,6 +843,67 @@ document.getElementById('btn-entrar').onclick = async () => {
 };
 document.getElementById('llave').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('btn-entrar').click(); });
 
+/* ---------- 7-dic-2026: entrar como DESPACHADOR con la clave del día ---------- */
+document.getElementById('btn-entrar-desp').onclick = async () => {
+  const valor = document.getElementById('clave-desp').value.trim();
+  if (!valor) return;
+  const antesModo = modoDesp, antesClave = claveDesp;
+  modoDesp = true; claveDesp = valor;
+  const r = await pedir('tableroDespacho', {claveDesp: valor});
+  if (!r || !r.ok){
+    modoDesp = antesModo; claveDesp = antesClave;
+    document.getElementById('error-desp').textContent =
+      (r && r.error) ? r.error : 'Esa clave no vale hoy. Pídale la de hoy al dueño.';
+    return;
+  }
+  llave = '';
+  localStorage.setItem('sinclair_modo_desp', '1');
+  localStorage.setItem('sinclair_clave_desp', valor);
+  localStorage.removeItem('sinclair_llave');
+  document.getElementById('velo-llave').classList.remove('abierto');
+  document.getElementById('btn-nuevo').style.display = '';
+  cargar();
+};
+document.getElementById('clave-desp').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('btn-entrar-desp').click(); });
+
+/* ---------- 7-dic-2026: NUEVO PEDIDO desde el tablero ---------- */
+function abrirNuevo(){
+  ['n-cliente','n-telefono','n-que','n-desde','n-hasta','n-precio','n-fecha','n-notas']
+    .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  document.getElementById('error-nuevo').textContent = '';
+  document.getElementById('velo-nuevo').classList.add('abierto');
+  setTimeout(() => document.getElementById('n-cliente').focus(), 120);
+}
+function cerrarNuevo(){
+  document.getElementById('velo-nuevo').classList.remove('abierto');
+}
+async function guardarNuevo(){
+  const v = (id) => (document.getElementById(id).value || '').trim();
+  const datos = {
+    cliente: v('n-cliente'), telefono: v('n-telefono'), que: v('n-que'),
+    desde: v('n-desde'), hasta: v('n-hasta'), precio: v('n-precio').replace('$',''),
+    fecha_recogida: v('n-fecha'), notas: v('n-notas'), entrega: 'puerta'
+  };
+  if (!datos.que || !datos.desde || !datos.hasta || !datos.telefono){
+    document.getElementById('error-nuevo').textContent = 'Faltan: qué, desde, hasta y teléfono.';
+    return;
+  }
+  const b = document.getElementById('btn-guardar-nuevo');
+  b.disabled = true; b.textContent = 'CREANDO…';
+  try {
+    const r = await pedir('crearOrden', datos, 60);
+    if (!r || !r.ok){
+      document.getElementById('error-nuevo').textContent = (r && r.error) || 'No se pudo crear.';
+      return;
+    }
+    cerrarNuevo();
+    alert('Pedido creado: ' + r.codigo);
+    cargar();
+  } finally {
+    b.disabled = false; b.textContent = 'CREAR EL PEDIDO';
+  }
+}
+
 document.getElementById('btn-pines').onclick = () => {
   encuadreHecho = false;          // solo cuando lo pide él
   cargar();
@@ -828,7 +930,10 @@ setInterval(reloj, 1000); reloj();
 prepararMapa();
 filtrarDia('todas');
 
-if (!llave) mostrarLlave();
+if (modoDesp && claveDesp){
+  /* el despachador ya entró antes en este navegador: se le deja pasar con su clave guardada */
+  cargar();
+} else if (!llave) mostrarLlave();
 else cargar();
 
 // refresco: cada 20 s, y se para si la pestaña no se mira
