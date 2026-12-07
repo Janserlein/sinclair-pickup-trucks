@@ -160,6 +160,22 @@
   </div>
 </div>
 
+<!-- 6-dic-2026: cuadro del ENLACE DE PAGO de un pedido -->
+<div class="velo" id="velo-enlace">
+  <div class="caja" style="position:relative">
+    <button class="cerrar" onclick="cerrarEnlace()">&times;</button>
+    <h3>Enlace de pago · <span id="enlace-codigo"></span></h3>
+    <p>Se le manda al cliente por WhatsApp. Paga con tarjeta y el dinero cae en el banco del negocio.</p>
+    <p class="fino">Monto: <b id="enlace-monto"></b></p>
+    <input id="enlace-url" readonly style="font-size:12px" onclick="this.select()">
+    <div class="acciones">
+      <button class="principal" id="btn-copiar-enlace" onclick="copiarEnlace()">COPIAR</button>
+      <button onclick="window.open(document.getElementById('enlace-url').value,'_blank')">ABRIR</button>
+      <button onclick="cerrarEnlace()">CERRAR</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 // ============================================================================
@@ -545,6 +561,11 @@ function pintarOrdenes(){
       (o.ultima_posicion ? ' · Posición ' + esc(hace(o.ultima_posicion.hora)) : '') + '</div>' +
       (sinSenal ? '<div class="aviso-sin">⚠ SIN SEÑAL hace ' + Math.round(minutosDesde(o.ultima_posicion.hora)) + ' min</div>' : '') +
       '<div class="acciones">' + botones +
+      /* 6-dic-2026 (orden del dueño): dos botones nuevos para la caja.
+         - ENLACE DE PAGO: crea el enlace de Stripe del pedido (el dinero cae en el banco).
+         - COBRÓ EN EFECTIVO: marca el pedido pagado en efectivo, diciendo cuánto cobró. */
+      '<button onclick="abrirEnlace(\'' + esc(o.codigo) + '\')">🔗 ENLACE DE PAGO</button>' +
+      '<button onclick="abrirEfectivo(\'' + esc(o.codigo) + '\')">💵 COBRÓ EN EFECTIVO</button>' +
       (o.telefono_cliente ? '<button onclick="window.open(\'https://wa.me/1' + esc(o.telefono_cliente).replace(/\D/g,'') + '\',\'_blank\')">WHATSAPP</button>' : '') +
       '</div></div>';
   }).join('');
@@ -625,10 +646,82 @@ function cerrarCancelar(){
   cancelandoCodigo = null;
 }
 
+/* ===== 6-dic-2026: LA CAJA (enlace de pago y cobro en efectivo) =============
+   Orden del dueño: «un botón para sacar el enlace de pago de un pedido con un
+   clic» y «otro para marcar pagado en efectivo, diciendo cuánto se pagó».
+   El enlace lo crea el cuaderno (acción cobrar) y el dinero cae en Stripe y de
+   ahí sale solo al banco del negocio. Nada se queda en Stripe. */
+
+function _pedidoPorCodigo(codigo){
+  return (ordenes || []).filter(function(o){ return o.codigo === codigo; })[0] || null;
+}
+
+async function abrirEnlace(codigo){
+  const o = _pedidoPorCodigo(codigo);
+  const precio = Number((o && o.precio) || 0);
+  if (!(precio > 0)){
+    alert('El pedido ' + codigo + ' todavía no tiene precio.\nPrimero póngale el precio y después saque el enlace.');
+    return;
+  }
+  const caja = document.getElementById('velo-enlace');
+  document.getElementById('enlace-codigo').textContent = codigo;
+  document.getElementById('enlace-monto').textContent = '$' + precio.toFixed(2);
+  document.getElementById('enlace-url').value = 'creando…';
+  caja.classList.add('abierto');
+  try {
+    const r = await pedir('cobrar', {
+      codigo: codigo, monto: precio, llave: llave,
+      descripcion: ((o && o.que) || 'Servicio') + ' - ' + codigo
+    }, 45);
+    if (!r || !r.ok){
+      document.getElementById('enlace-url').value = 'ERROR: ' + ((r && r.error) || 'no respondió');
+      return;
+    }
+    document.getElementById('enlace-url').value = r.url;
+    document.getElementById('enlace-url').select();
+  } catch (e){
+    document.getElementById('enlace-url').value = 'ERROR: ' + e;
+  }
+}
+
+function cerrarEnlace(){
+  document.getElementById('velo-enlace').classList.remove('abierto');
+}
+
+function copiarEnlace(){
+  const caja = document.getElementById('enlace-url');
+  caja.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  if (navigator.clipboard) { navigator.clipboard.writeText(caja.value).catch(function(){}); }
+  const b = document.getElementById('btn-copiar-enlace');
+  b.textContent = '¡COPIADO!';
+  setTimeout(function(){ b.textContent = 'COPIAR'; }, 1800);
+}
+
+async function abrirEfectivo(codigo){
+  const o = _pedidoPorCodigo(codigo);
+  const sugerido = (o && o.precio) ? String(o.precio) : '';
+  const dicho = prompt('¿Cuánto cobró EN EFECTIVO por el pedido ' + codigo + '?', sugerido);
+  if (dicho === null) return;
+  const monto = Number(String(dicho).replace(/[^0-9.,]/g, '').replace(',', '.'));
+  if (!(monto > 0)){
+    alert('Ponga un monto mayor que cero.');
+    return;
+  }
+  if (!confirm('¿Marcar ' + codigo + ' como PAGADO EN EFECTIVO por $' + monto.toFixed(2) + '?')) return;
+  const r = await pedir('pagoEfectivo', {codigo: codigo, monto: monto, llave: llave, quien: 'el dueño'}, 45);
+  if (!r || !r.ok){
+    alert('No pude marcarlo: ' + ((r && r.error) || 'no respondió'));
+    return;
+  }
+  alert('Listo: ' + codigo + ' quedó PAGADO en efectivo ($' + monto.toFixed(2) + ').');
+  cargar();
+}
+
+
 async function cancelarPedido(){
   if (!cancelandoCodigo) return;
-  const codigo = cancelandoCodigo;
-  const motivo = document.getElementById('cancelar-motivo').value.trim();
+  const codigo = cancelandoCodigo;  const motivo = document.getElementById('cancelar-motivo').value.trim();
   const boton = document.getElementById('btn-cancelar-si');
   boton.disabled = true;
   const textoOriginal = boton.textContent;
