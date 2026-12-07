@@ -101,6 +101,7 @@
   <button id="btn-millas" title="Buscar las direcciones y calcular las millas de los pedidos">MILLAS</button>
   <button onclick="location.href='libro.html'" title="Las cuentas de la compañía: lo que se paga a cada conductor">LIBRO</button>
   <button id="btn-nuevo" onclick="abrirNuevo()" title="Crear un pedido desde aquí">＋ NUEVO PEDIDO</button>
+  <button id="btn-desp" onclick="abrirDesp()" title="La clave del despachador y su bloqueo">🔑 DESPACHADOR</button>
   <button id="btn-refrescar" title="Volver a pedir los datos ahora">REFRESCAR</button>
   <div class="estado" id="conexion">conectando…</div>
   <div class="reloj" id="reloj">--:--:--</div>
@@ -123,6 +124,28 @@
   </section>
   <section id="mapa"></section>
 </main>
+
+<!-- 7-dic-2026: el cuadrito de control del DESPACHADOR (solo lo ve el dueño) -->
+<div class="velo" id="velo-desp">
+  <div class="caja" style="position:relative">
+    <button class="cerrar" onclick="cerrarDesp()">&times;</button>
+    <h3>El despachador</h3>
+    <p class="fino">Clave de hoy (cambia sola cada día a medianoche):</p>
+    <div id="desp-clave" style="font-size:34px;font-weight:900;letter-spacing:6px;color:#38bdf8;margin:6px 0 10px">— — — — — —</div>
+    <p class="fino" id="desp-estado">—</p>
+    <div class="acciones">
+      <button class="principal" onclick="copiarClaveDesp()">COPIAR</button>
+      <button onclick="mandarClaveWhatsApp()">MANDAR POR WHATSAPP</button>
+    </div>
+    <hr style="border-color:#1e3a5f;margin:14px 0">
+    <input id="desp-nombre" placeholder="Nombre del despachador">
+    <div class="acciones">
+      <button id="btn-desp-bloquear" onclick="bloquearDesp()">BLOQUEARLO</button>
+      <button id="btn-desp-activar" onclick="activarDesp()">ACTIVARLO</button>
+    </div>
+    <p class="fino" id="desp-aviso" style="color:#fbbf24"></p>
+  </div>
+</div>
 
 <!-- pedir la llave -->
 <div class="velo" id="velo-llave">
@@ -868,6 +891,58 @@ document.getElementById('btn-entrar-desp').onclick = async () => {
 };
 document.getElementById('clave-desp').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('btn-entrar-desp').click(); });
 
+/* ---------- 7-dic-2026: el cuadrito del DESPACHADOR (dueño) ---------- */
+let claveDelDia = '';
+async function abrirDesp(){
+  document.getElementById('velo-desp').classList.add('abierto');
+  document.getElementById('desp-clave').textContent = '— — — — — —';
+  document.getElementById('desp-estado').textContent = 'leyendo…';
+  const r = await pedir('codigoDespachador', {llave: llave}, 45);
+  if (!r || !r.ok){
+    document.getElementById('desp-estado').textContent = 'No pude leer la clave (' + ((r && r.error) || '') + ')';
+    return;
+  }
+  claveDelDia = String(r.clave || '');
+  document.getElementById('desp-clave').textContent = claveDelDia.split('').join(' ');
+  document.getElementById('desp-estado').innerHTML = r.activo
+    ? 'Estado: <b style="color:#4ade80">ACTIVO</b> — puede entrar con la clave de hoy.'
+    : 'Estado: <b style="color:#f87171">BLOQUEADO</b> — no puede entrar aunque se sepa la clave.';
+  document.getElementById('desp-nombre').value = r.nombre || '';
+  document.getElementById('desp-aviso').textContent = '';
+  document.getElementById('btn-desp-bloquear').style.display = '';
+  document.getElementById('btn-desp-activar').style.display = '';
+}
+function cerrarDesp(){
+  document.getElementById('velo-desp').classList.remove('abierto');
+}
+function copiarClaveDesp(){
+  try { navigator.clipboard.writeText(claveDelDia); } catch(e){}
+  document.getElementById('desp-aviso').textContent = 'Clave copiada: ' + claveDelDia;
+}
+function mandarClaveWhatsApp(){
+  const texto = 'Clave del tablero para hoy: ' + claveDelDia +
+    '\n\nEntra en sinclairpickup.com/tablero.html y abajo pica «ENTRAR COMO DESPACHADOR». Mañana cambia sola.';
+  window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
+}
+async function bloquearDesp(){
+  const r = await pedir('bloquearDespachador', {llave: llave}, 45);
+  document.getElementById('desp-aviso').textContent = (r && r.ok) ? 'Listo: el despachador quedó BLOQUEADO.'
+                                                                 : ('No pude: ' + ((r && r.error) || ''));
+  if (r && r.ok){
+    document.getElementById('desp-estado').innerHTML = 'Estado: <b style="color:#f87171">BLOQUEADO</b> — no puede entrar aunque se sepa la clave.';
+  }
+}
+async function activarDesp(){
+  const nombre = document.getElementById('desp-nombre').value.trim();
+  const r = await pedir('activarDespachador', {llave: llave, nombre: nombre}, 45);
+  document.getElementById('desp-aviso').textContent = (r && r.ok) ? 'Listo: el despachador quedó ACTIVADO.'
+                                                                 : ('No pude: ' + ((r && r.error) || ''));
+  if (r && r.ok){
+    if (r.clave) { claveDelDia = String(r.clave); document.getElementById('desp-clave').textContent = claveDelDia.split('').join(' '); }
+    document.getElementById('desp-estado').innerHTML = 'Estado: <b style="color:#4ade80">ACTIVO</b> — puede entrar con la clave de hoy.';
+  }
+}
+
 /* ---------- 7-dic-2026: NUEVO PEDIDO desde el tablero ---------- */
 function abrirNuevo(){
   ['n-cliente','n-telefono','n-que','n-desde','n-hasta','n-precio','n-fecha','n-notas']
@@ -937,6 +1012,23 @@ if (modoDesp && claveDesp){
   cargar();
 } else if (!llave) mostrarLlave();
 else cargar();
+
+/* el cuadrito de control es SOLO del dueño */
+document.getElementById('btn-desp').style.display = modoDesp ? 'none' : '';
+
+/* enlace corto ?desp=1 : abre la página ya en la parte del despachador (la cortina sigue) */
+if (modoDesp){
+  document.getElementById('btn-desp').style.display = 'none';
+}
+if (new URLSearchParams(location.search).get('desp') === '1' && !modoDesp){
+  setTimeout(() => {
+    const c = document.getElementById('clave-desp');
+    if (c && document.getElementById('velo-llave').classList.contains('abierto')){
+      c.focus();
+      document.getElementById('error-desp').textContent = 'Escriba aquí la clave del día que le mandaron por WhatsApp.';
+    }
+  }, 400);
+}
 
 // refresco: cada 20 s, y se para si la pestaña no se mira
 function arrancarRefresco(){
