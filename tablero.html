@@ -145,6 +145,14 @@
       <button id="btn-desp-activar" onclick="activarDesp()">ACTIVARLO</button>
     </div>
     <p class="fino" id="desp-aviso" style="color:#fbbf24"></p>
+    <hr style="border-color:#1e3a5f;margin:14px 0">
+    <p class="fino"><b>La lista de despachadores</b> (cada uno con su clave del día):</p>
+    <div id="lista-desp" style="font-size:13px;line-height:1.8">—</div>
+    <input id="nuevo-desp-nombre" placeholder="Nombre del despachador nuevo">
+    <input id="nuevo-desp-telefono" placeholder="Su WhatsApp (ej. 9045316171)" inputmode="tel">
+    <div class="acciones">
+      <button class="principal" onclick="agregarDesp()">AGREGAR DESPACHADOR</button>
+    </div>
   </div>
 </div>
 
@@ -911,6 +919,7 @@ async function abrirDesp(){
   document.getElementById('desp-nombre').value = r.nombre || '';
   document.getElementById('desp-telefono').value = r.telefono || '';
   document.getElementById('desp-aviso').textContent = '';
+  pintarListaDesp();
   document.getElementById('btn-desp-bloquear').style.display = '';
   document.getElementById('btn-desp-activar').style.display = '';
 }
@@ -944,6 +953,63 @@ async function activarDesp(){
     if (r.clave) { claveDelDia = String(r.clave); document.getElementById('desp-clave').textContent = claveDelDia.split('').join(' '); }
     document.getElementById('desp-estado').innerHTML = 'Estado: <b style="color:#4ade80">ACTIVO</b> — puede entrar con la clave de hoy.';
   }
+}
+
+/* ---------- 7-dic-2026 (fase 2): LA LISTA DE DESPACHADORES ---------- */
+async function pintarListaDesp(){
+  const caja = document.getElementById('lista-desp');
+  caja.innerHTML = 'leyendo…';
+  const r = await pedir('listarDespachadores', {llave: llave}, 45);
+  if (!r || !r.ok){
+    caja.innerHTML = '<span style="color:#fbbf24">Todavía no está publicada la lista en el cuaderno. ' +
+      'Falta publicar la versión nueva (Implementar → Gestionar → lápiz → Nueva versión → Implementar).</span>';
+    return;
+  }
+  const lista = r.despachadores || [];
+  if (!lista.length){
+    caja.innerHTML = '<span style="color:#94a3b8">Todavía no hay ninguno. Agregue el primero abajo.</span>';
+    return;
+  }
+  caja.innerHTML = lista.map(function(d){
+    const color = d.activo ? '#4ade80' : '#f87171';
+    return '<div style="border-bottom:1px solid #1e3a5f;padding:6px 0">' +
+      '<b>' + esc(d.nombre) + '</b> ' +
+      '<span style="color:' + color + '">(' + (d.activo ? 'activo' : 'BLOQUEADO') + ')</span><br>' +
+      '<span style="color:#94a3b8">' + esc(d.telefono || 'sin WhatsApp') + ' · clave: </span>' +
+      '<b style="color:#38bdf8;letter-spacing:2px">' + esc(d.clave) + '</b><br>' +
+      '<button onclick="accionDesp(\'cambiarDespachador\',\'' + esc(d.id) + '\',\'' + (d.activo ? 'no' : 'si') + '\')">' +
+        (d.activo ? 'BLOQUEAR' : 'ACTIVAR') + '</button> ' +
+      '<button onclick="accionDesp(\'claveDespachador\',\'' + esc(d.id) + '\',\'\')">CLAVE NUEVA</button> ' +
+      '<button class="peligro" onclick="borrarDesp(\'' + esc(d.id) + '\',\'' + esc(d.nombre) + '\')">ELIMINAR</button>' +
+      '</div>';
+  }).join('');
+}
+async function accionDesp(accion, id, activo){
+  const datos = {llave: llave, id: id};
+  if (activo) datos.activo = activo;
+  const r = await pedir(accion, datos, 45);
+  document.getElementById('desp-aviso').textContent = (r && r.ok) ? 'Listo.' : ('No pude: ' + ((r && r.error) || ''));
+  pintarListaDesp();
+}
+async function borrarDesp(id, nombre){
+  if (!confirm('¿Eliminar al despachador ' + nombre + '? Su clave deja de valer.')) return;
+  const r = await pedir('borrarDespachador', {llave: llave, id: id}, 45);
+  document.getElementById('desp-aviso').textContent = (r && r.ok) ? 'Eliminado.' : ('No pude: ' + ((r && r.error) || ''));
+  pintarListaDesp();
+}
+async function agregarDesp(){
+  const nombre = (document.getElementById('nuevo-desp-nombre').value || '').trim();
+  const telefono = (document.getElementById('nuevo-desp-telefono').value || '').trim();
+  if (!nombre){ document.getElementById('desp-aviso').textContent = 'Escriba el nombre.'; return; }
+  const r = await pedir('crearDespachador', {llave: llave, nombre: nombre, telefono: telefono}, 45);
+  if (!r || !r.ok){
+    document.getElementById('desp-aviso').textContent = 'No pude agregarlo: ' + ((r && r.error) || '');
+    return;
+  }
+  document.getElementById('nuevo-desp-nombre').value = '';
+  document.getElementById('nuevo-desp-telefono').value = '';
+  document.getElementById('desp-aviso').textContent = 'Agregado: ' + nombre + '.';
+  pintarListaDesp();
 }
 
 /* ---------- 7-dic-2026: NUEVO PEDIDO desde el tablero ---------- */
