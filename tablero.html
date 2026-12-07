@@ -139,6 +139,7 @@
     </div>
     <hr style="border-color:#1e3a5f;margin:14px 0">
     <input id="desp-nombre" placeholder="Nombre del despachador">
+    <input id="desp-telefono" placeholder="Su WhatsApp (ej. 9045316171)" inputmode="tel">
     <div class="acciones">
       <button id="btn-desp-bloquear" onclick="bloquearDesp()">BLOQUEARLO</button>
       <button id="btn-desp-activar" onclick="activarDesp()">ACTIVARLO</button>
@@ -908,6 +909,7 @@ async function abrirDesp(){
     ? 'Estado: <b style="color:#4ade80">ACTIVO</b> — puede entrar con la clave de hoy.'
     : 'Estado: <b style="color:#f87171">BLOQUEADO</b> — no puede entrar aunque se sepa la clave.';
   document.getElementById('desp-nombre').value = r.nombre || '';
+  document.getElementById('desp-telefono').value = r.telefono || '';
   document.getElementById('desp-aviso').textContent = '';
   document.getElementById('btn-desp-bloquear').style.display = '';
   document.getElementById('btn-desp-activar').style.display = '';
@@ -934,7 +936,8 @@ async function bloquearDesp(){
 }
 async function activarDesp(){
   const nombre = document.getElementById('desp-nombre').value.trim();
-  const r = await pedir('activarDespachador', {llave: llave, nombre: nombre}, 45);
+  const telefono = document.getElementById('desp-telefono').value.trim();
+  const r = await pedir('activarDespachador', {llave: llave, nombre: nombre, telefono: telefono}, 45);
   document.getElementById('desp-aviso').textContent = (r && r.ok) ? 'Listo: el despachador quedó ACTIVADO.'
                                                                  : ('No pude: ' + ((r && r.error) || ''));
   if (r && r.ok){
