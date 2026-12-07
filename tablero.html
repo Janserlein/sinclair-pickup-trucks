@@ -1010,6 +1010,14 @@ async function mandarClaveDesp(id){
     'Clave: ' + d.clave + '\n\n' +
     'Entra en sinclairpickup.com/tablero.html, abajo en «ENTRAR COMO DESPACHADOR», y la escribes. ' +
     'Mañana cambia sola.';
+  /* 7-dic-2026: primero se encola y la FINCA lo manda sola por WhatsApp Web.
+     Si la cola no está publicada todavía, se abre WhatsApp con el mensaje listo. */
+  const q = await pedir('encolarWhatsApp', {llave: llave, para: d.telefono, texto: texto}, 45);
+  if (q && q.ok){
+    document.getElementById('desp-aviso').textContent =
+      'Mensaje en la cola: la finca se lo manda a ' + d.nombre + ' en menos de un minuto, sin que usted haga nada.';
+    return;
+  }
   const tel = _telefonoWa(d.telefono);
   window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(texto), '_blank');
   document.getElementById('desp-aviso').textContent = 'Abriendo WhatsApp para ' + d.nombre + '… dele ENVIAR.';
